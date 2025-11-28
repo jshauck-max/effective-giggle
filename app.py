@@ -9,15 +9,24 @@ load_dotenv()
 app = Flask(__name__)
 app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024  # 16MB max file size
 
-client = OpenAI(api_key=os.getenv('OPENAI_API_KEY'))
+# Initialize OpenAI client only if API key is available
+api_key = os.getenv('OPENAI_API_KEY')
+client = OpenAI(api_key=api_key) if api_key else None
 
 @app.route('/')
 def index():
     return render_template('index.html')
 
+@app.route('/birds')
+def birds():
+    return render_template('birds.html')
+
 @app.route('/analyze', methods=['POST'])
 def analyze_face():
     try:
+        if not client:
+            return jsonify({'error': 'OpenAI API key not configured'}), 503
+
         if 'image' not in request.files:
             return jsonify({'error': 'No image provided'}), 400
 

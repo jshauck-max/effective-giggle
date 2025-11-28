@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bird Murmuration Simulation</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            overflow: hidden;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        canvas {
+            display: block;
+            cursor: crosshair;
+        }
+
+        .controls {
+            position: fixed;
+            top: 20px;
+            left: 20px;
+            background: rgba(255, 255, 255, 0.95);
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+            z-index: 100;
+            max-width: 300px;
+        }
+
+        .controls h2 {
+            margin: 0 0 15px 0;
+            color: #333;
+            font-size: 20px;
+        }
+
+        .control-group {
+            margin-bottom: 15px;
+        }
+
+        .control-group label {
+            display: block;
+            margin-bottom: 5px;
+            color: #555;
+            font-size: 13px;
+            font-weight: 600;
+        }
+
+        .control-group input[type="range"] {
+            width: 100%;
+            cursor: pointer;
+        }
+
+        .control-group .value {
+            display: inline-block;
+            float: right;
+            color: #667eea;
+            font-weight: bold;
+        }
+
+        button {
+            width: 100%;
+            padding: 10px;
+            margin-top: 10px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            border-radius: 6px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: transform 0.2s;
+        }
+
+        button:hover {
+            transform: translateY(-2px);
+        }
+
+        button:active {
+            transform: translateY(0);
+        }
+
+        .stats {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            color: white;
+            padding: 15px;
+            border-radius: 8px;
+            font-family: monospace;
+            font-size: 12px;
+            z-index: 100;
+        }
+
+        .hidden {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+
+    <div class="controls">
+        <h2>🐦 Murmuration Controls</h2>
+
+        <div class="control-group">
+            <label>
+                Bird Count: <span class="value" id="birdCountValue">500</span>
+            </label>
+            <input type="range" id="birdCount" min="50" max="2000" value="500" step="50">
+        </div>
+
+        <div class="control-group">
+            <label>
+                Max Speed: <span class="value" id="maxSpeedValue">4</span>
+            </label>
+            <input type="range" id="maxSpeed" min="1" max="10" value="4" step="0.5">
+        </div>
+
+        <div class="control-group">
+            <label>
+                Separation: <span class="value" id="separationValue">1.5</span>
+            </label>
+            <input type="range" id="separation" min="0" max="5" value="1.5" step="0.1">
+        </div>
+
+        <div class="control-group">
+            <label>
+                Alignment: <span class="value" id="alignmentValue">1.0</span>
+            </label>
+            <input type="range" id="alignment" min="0" max="5" value="1.0" step="0.1">
+        </div>
+
+        <div class="control-group">
+            <label>
+                Cohesion: <span class="value" id="cohesionValue">1.0</span>
+            </label>
+            <input type="range" id="cohesion" min="0" max="5" value="1.0" step="0.1">
+        </div>
+
+        <button id="resetBtn">Reset Simulation</button>
+        <button id="toggleStats">Toggle Stats</button>
+    </div>
+
+    <div class="stats" id="stats">
+        <div>Birds: <span id="statBirds">0</span></div>
+        <div>FPS: <span id="statFPS">0</span></div>
+    </div>
+
+    <script src="{{ url_for('static', filename='js/birds.js') }}"></script>
+</body>
+</html>
