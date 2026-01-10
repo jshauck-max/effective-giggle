@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 PDF Spanish to English Translator
-Translates Spanish PDF documents to English using OpenAI's GPT API.
+Translates Spanish PDF documents to English using Claude API.
 Adds translations to PDF margins or outputs to separate file.
 """
 
@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import List, Optional, Tuple
 import time
 import fitz  # PyMuPDF
-from openai import OpenAI
+from anthropic import Anthropic
 from dotenv import load_dotenv
 
 # Load environment variables
@@ -26,14 +26,14 @@ class PDFTranslator:
         Initialize the PDF translator.
 
         Args:
-            api_key: OpenAI API key (defaults to OPENAI_API_KEY env var)
+            api_key: Claude API key (defaults to ANTHROPIC_API_KEY env var)
             batch_size: Number of pages to translate in one API call
         """
-        self.api_key = api_key or os.getenv('OPENAI_API_KEY')
+        self.api_key = api_key or os.getenv('ANTHROPIC_API_KEY')
         if not self.api_key:
-            raise ValueError("OpenAI API key not found. Set OPENAI_API_KEY environment variable.")
+            raise ValueError("Claude API key not found. Set ANTHROPIC_API_KEY environment variable.")
 
-        self.client = OpenAI(api_key=self.api_key)
+        self.client = Anthropic(api_key=self.api_key)
         self.batch_size = batch_size
 
     def extract_text_from_page(self, page: fitz.Page) -> str:
@@ -50,7 +50,7 @@ class PDFTranslator:
 
     def translate_text(self, text: str, source_lang: str = "Spanish", target_lang: str = "English") -> str:
         """
-        Translate text using OpenAI API.
+        Translate text using Claude API.
 
         Args:
             text: Text to translate
@@ -64,13 +64,11 @@ class PDFTranslator:
             return ""
 
         try:
-            response = self.client.chat.completions.create(
-                model="gpt-4o-mini",
+            response = self.client.messages.create(
+                model="claude-3-5-haiku-20241022",
+                max_tokens=4096,
+                system=f"You are a professional translator. Translate the following text from {source_lang} to {target_lang}. Keep the translation concise and clear. Only return the translation, no explanations.",
                 messages=[
-                    {
-                        "role": "system",
-                        "content": f"You are a professional translator. Translate the following text from {source_lang} to {target_lang}. Keep the translation concise and clear. Only return the translation, no explanations."
-                    },
                     {
                         "role": "user",
                         "content": text
@@ -78,7 +76,7 @@ class PDFTranslator:
                 ],
                 temperature=0.3
             )
-            return response.choices[0].message.content
+            return response.content[0].text
         except Exception as e:
             print(f"⚠️  Translation error: {str(e)}")
             return f"[Translation Error]"
@@ -353,7 +351,7 @@ class PDFTranslator:
 def main():
     """Main CLI entry point."""
     parser = argparse.ArgumentParser(
-        description="Translate Spanish PDF documents to English using OpenAI API",
+        description="Translate Spanish PDF documents to English using Claude API",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
@@ -410,7 +408,7 @@ Examples:
         '--api-key',
         type=str,
         default=None,
-        help='OpenAI API key (defaults to OPENAI_API_KEY env var)'
+        help='Claude API key (defaults to ANTHROPIC_API_KEY env var)'
     )
 
     args = parser.parse_args()

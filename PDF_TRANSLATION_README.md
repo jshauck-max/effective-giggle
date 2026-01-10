@@ -1,6 +1,6 @@
 # PDF Spanish to English Translator
 
-A powerful Python tool for translating large Spanish PDF documents to English using OpenAI's GPT API. **Adds English translations directly to PDF margins** or exports to text files. Designed to handle bulk translation of documents with hundreds of pages efficiently.
+A powerful Python tool for translating large Spanish PDF documents to English using Claude API. **Adds English translations directly to PDF margins** or exports to text files. Designed to handle bulk translation of documents with hundreds of pages efficiently.
 
 ## Features
 
@@ -10,13 +10,13 @@ A powerful Python tool for translating large Spanish PDF documents to English us
 - **🎯 Flexible Layout**: Choose left or right margin for translations
 - **📝 Text Export**: Optional text-only output mode
 - **⚡ Progress Tracking**: Real-time progress updates with ETA
-- **💰 Cost Efficient**: Uses GPT-4o-mini model for optimal cost/quality balance
+- **💰 Cost Efficient**: Uses Claude 3.5 Haiku model for optimal cost/quality balance
 - **🛡️ Error Handling**: Robust error handling and recovery
 
 ## Prerequisites
 
 1. **Python 3.8+**
-2. **OpenAI API Key** - Get one from [OpenAI Platform](https://platform.openai.com/api-keys)
+2. **Claude API Key** - Get one from [Anthropic Console](https://console.anthropic.com/settings/keys)
 
 ## Installation
 
@@ -29,7 +29,7 @@ pip install -r requirements.txt
 This will install:
 - `pymupdf` - PDF manipulation and annotation
 - `pypdf` - PDF text extraction (fallback)
-- `openai` - OpenAI API client
+- `anthropic` - Claude API client
 - `python-dotenv` - Environment variable management
 
 ### 2. Set Up API Key
@@ -40,10 +40,10 @@ Create a `.env` file in the project directory:
 cp .env.example .env
 ```
 
-Edit `.env` and add your OpenAI API key:
+Edit `.env` and add your Claude API key:
 
 ```
-OPENAI_API_KEY=sk-your-api-key-here
+ANTHROPIC_API_KEY=sk-ant-api03-your-key-here
 ```
 
 Alternatively, you can pass the API key directly via command line (see usage below).
@@ -112,7 +112,7 @@ optional arguments:
   --text-only           Output to text file instead of PDF margins
   -b BATCH_SIZE, --batch-size BATCH_SIZE
                         Pages per batch (default: 1, only for --text-only)
-  --api-key API_KEY     OpenAI API key (defaults to OPENAI_API_KEY env var)
+  --api-key API_KEY     Claude API key (defaults to ANTHROPIC_API_KEY env var)
 ```
 
 ## Output Examples
@@ -181,12 +181,12 @@ For **text-only mode** with batch processing:
 
 ### API Costs (Approximate)
 
-Using GPT-4o-mini model:
-- **Input**: $0.150 per 1M tokens
-- **Output**: $0.600 per 1M tokens
+Using Claude 3.5 Haiku model:
+- **Input**: $1.00 per 1M tokens
+- **Output**: $5.00 per 1M tokens
 
 For a typical 500-page document:
-- **Estimated cost**: $3-8 USD
+- **Estimated cost**: $8-20 USD
 - Varies based on text density per page
 
 ## How It Works
@@ -195,7 +195,7 @@ For a typical 500-page document:
 
 1. **Open PDF**: Uses PyMuPDF to open the PDF file
 2. **Extract Text**: Extracts text from each page
-3. **Translate**: Sends text to OpenAI GPT-4o-mini
+3. **Translate**: Sends text to Claude 3.5 Haiku
 4. **Add Margins**:
    - Creates a light blue background box in the margin
    - Adds translated text with automatic word wrapping
@@ -222,17 +222,17 @@ For a typical 500-page document:
 
 ### Model Selection
 
-Uses **GPT-4o-mini** which provides:
+Uses **Claude 3.5 Haiku** which provides:
 - Excellent translation quality for Spanish ↔ English
-- Lower cost than GPT-4o ($0.150/1M input tokens)
-- Faster processing than larger models
-- Large context window (128K tokens)
+- Fast processing with good accuracy
+- Cost-effective pricing ($1.00/1M input tokens)
+- Large context window (200K tokens)
 
 ## Troubleshooting
 
-### Error: "OpenAI API key not found"
+### Error: "Claude API key not found"
 
-**Solution**: Set the `OPENAI_API_KEY` in your `.env` file or pass via `--api-key`.
+**Solution**: Set the `ANTHROPIC_API_KEY` in your `.env` file or pass via `--api-key`.
 
 ### Error: "No text extracted from PDF"
 
@@ -248,9 +248,9 @@ Uses **GPT-4o-mini** which provides:
 ### Rate Limit Errors
 
 **Solution**: The script includes automatic 0.3s delays between pages. If you still hit limits:
-1. Check your OpenAI account tier and limits
+1. Check your Anthropic account tier and limits
 2. Wait a few minutes and retry
-3. Upgrade your OpenAI account tier
+3. Upgrade your Anthropic account tier
 
 ### Translation quality issues
 
@@ -351,7 +351,7 @@ python translate_pdf.py chunk_2.pdf -o chunk_2_translated.pdf
 
 For issues or questions:
 1. Check troubleshooting section above
-2. Ensure your OpenAI API key is valid and has sufficient credits
+2. Ensure your Claude API key is valid and has sufficient credits
 3. Verify the PDF is text-based (not scanned images)
 4. Test with a small PDF (5-10 pages) first
 
