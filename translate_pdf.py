@@ -2,16 +2,16 @@
 """
 PDF Spanish to English Translator
 Translates Spanish PDF documents to English using OpenAI's GPT API.
-Handles large documents efficiently with batch processing.
+Adds translations to PDF margins or outputs to separate file.
 """
 
 import os
 import sys
 import argparse
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Tuple
 import time
-from pypdf import PdfReader
+import fitz  # PyMuPDF
 from openai import OpenAI
 from dotenv import load_dotenv
 
@@ -21,7 +21,7 @@ load_dotenv()
 class PDFTranslator:
     """Handles translation of PDF documents from Spanish to English."""
 
-    def __init__(self, api_key: Optional[str] = None, batch_size: int = 10):
+    def __init__(self, api_key: Optional[str] = None, batch_size: int = 1):
         """
         Initialize the PDF translator.
 
@@ -36,30 +36,17 @@ class PDFTranslator:
         self.client = OpenAI(api_key=self.api_key)
         self.batch_size = batch_size
 
-    def extract_text_from_pdf(self, pdf_path: str) -> List[str]:
+    def extract_text_from_page(self, page: fitz.Page) -> str:
         """
-        Extract text from all pages of a PDF.
+        Extract text from a PDF page.
 
         Args:
-            pdf_path: Path to the PDF file
+            page: PyMuPDF page object
 
         Returns:
-            List of text content from each page
+            Extracted text content
         """
-        print(f"📄 Reading PDF: {pdf_path}")
-        reader = PdfReader(pdf_path)
-        total_pages = len(reader.pages)
-        print(f"📊 Total pages: {total_pages}")
-
-        pages_text = []
-        for i, page in enumerate(reader.pages, 1):
-            text = page.extract_text()
-            pages_text.append(text)
-            if i % 50 == 0:
-                print(f"   Extracted {i}/{total_pages} pages...")
-
-        print(f"✅ Extraction complete: {total_pages} pages")
-        return pages_text
+        return page.get_text()
 
     def translate_text(self, text: str, source_lang: str = "Spanish", target_lang: str = "English") -> str:
         """
@@ -73,81 +60,238 @@ class PDFTranslator:
         Returns:
             Translated text
         """
+        if not text or not text.strip():
+            return ""
+
         try:
             response = self.client.chat.completions.create(
-                model="gpt-4o-mini",  # Using mini for cost efficiency
+                model="gpt-4o-mini",
                 messages=[
                     {
                         "role": "system",
-                        "content": f"You are a professional translator. Translate the following text from {source_lang} to {target_lang}. Preserve formatting, line breaks, and structure. Only return the translation, no explanations."
+                        "content": f"You are a professional translator. Translate the following text from {source_lang} to {target_lang}. Keep the translation concise and clear. Only return the translation, no explanations."
                     },
                     {
                         "role": "user",
                         "content": text
                     }
                 ],
-                temperature=0.3  # Lower temperature for more consistent translations
+                temperature=0.3
             )
             return response.choices[0].message.content
         except Exception as e:
             print(f"⚠️  Translation error: {str(e)}")
-            return f"[Translation Error: {str(e)}]"
+            return f"[Translation Error]"
 
-    def translate_batch(self, pages: List[str], start_idx: int) -> List[str]:
+    def add_margin_text(self, page: fitz.Page, text: str, position: str = "right"):
         """
-        Translate a batch of pages.
+        Add translated text to the margin of a PDF page.
 
         Args:
-            pages: List of page texts to translate
-            start_idx: Starting page number for display
+            page: PyMuPDF page object
+            text: Text to add to margin
+            position: Margin position ('right' or 'left')
+        """
+        rect = page.rect
+
+        # Define margin area
+        margin_width = 150
+        font_size = 8
+        line_height = 10
+
+        if position == "right":
+            # Right margin
+            text_rect = fitz.Rect(
+                rect.width - margin_width - 10,
+                20,
+                rect.width - 10,
+                rect.height - 20
+            )
+        else:
+            # Left margin
+            text_rect = fitz.Rect(
+                10,
+                20,
+                margin_width,
+                rect.height - 20
+            )
+
+        # Split text into lines that fit the margin width
+        words = text.split()
+        lines = []
+        current_line = []
+
+        for word in words:
+            current_line.append(word)
+            test_line = " ".join(current_line)
+            # Estimate if line is too long (rough estimate: 1 char ≈ font_size/1.5 pixels)
+            if len(test_line) * (font_size / 1.5) > margin_width - 20:
+                if len(current_line) > 1:
+                    current_line.pop()
+                    lines.append(" ".join(current_line))
+                    current_line = [word]
+                else:
+                    lines.append(test_line)
+                    current_line = []
+
+        if current_line:
+            lines.append(" ".join(current_line))
+
+        # Insert text into margin
+        writer = fitz.TextWriter(page.rect)
+        y_position = text_rect.y0
+
+        for line in lines:
+            if y_position + line_height > text_rect.y1:
+                break  # Stop if we run out of margin space
+
+            point = fitz.Point(text_rect.x0, y_position)
+            writer.append(
+                point,
+                line,
+                fontsize=font_size,
+                fontname="helv"
+            )
+            y_position += line_height
+
+        writer.write_text(page)
+
+        # Add a light background to the margin for better readability
+        page.draw_rect(
+            text_rect,
+            color=(0.9, 0.95, 1),  # Light blue background
+            fill=(0.9, 0.95, 1),
+            overlay=False
+        )
+
+        # Redraw the text on top of background
+        writer = fitz.TextWriter(page.rect)
+        y_position = text_rect.y0
+
+        for line in lines:
+            if y_position + line_height > text_rect.y1:
+                break
+
+            point = fitz.Point(text_rect.x0, y_position)
+            writer.append(
+                point,
+                line,
+                fontsize=font_size,
+                fontname="helv",
+                color=(0, 0, 0)
+            )
+            y_position += line_height
+
+        writer.write_text(page)
+
+    def translate_pdf_with_margins(
+        self,
+        pdf_path: str,
+        output_path: Optional[str] = None,
+        margin_position: str = "right",
+        batch_size: Optional[int] = None
+    ) -> str:
+        """
+        Translate PDF and add translations to margins.
+
+        Args:
+            pdf_path: Path to input PDF
+            output_path: Path to output PDF (optional)
+            margin_position: Where to place translations ('right' or 'left')
+            batch_size: Override default batch size
 
         Returns:
-            List of translated page texts
+            Path to output PDF file
         """
-        # Combine pages with page markers
-        combined_text = ""
-        for i, page_text in enumerate(pages):
-            page_num = start_idx + i
-            combined_text += f"\n\n--- PAGE {page_num} ---\n\n{page_text}"
+        print(f"📄 Opening PDF: {pdf_path}")
+        doc = fitz.open(pdf_path)
+        total_pages = len(doc)
+        print(f"📊 Total pages: {total_pages}")
 
-        print(f"🔄 Translating pages {start_idx} to {start_idx + len(pages) - 1}...")
-        translated = self.translate_text(combined_text)
+        # Determine output path
+        if output_path is None:
+            pdf_name = Path(pdf_path).stem
+            output_path = f"{pdf_name}_translated.pdf"
 
-        # Split back into pages
-        translated_pages = []
-        parts = translated.split("--- PAGE ")
+        print(f"\n🌐 Starting translation with margin annotations...")
+        print(f"   Margin position: {margin_position}")
 
-        for part in parts[1:]:  # Skip first empty part
-            # Remove page number line and get content
-            content = part.split("---", 1)[1].strip() if "---" in part else part.strip()
-            translated_pages.append(content)
+        start_time = time.time()
 
-        # If splitting failed, return as single chunks
-        if len(translated_pages) != len(pages):
-            print(f"⚠️  Warning: Page split mismatch, using fallback method")
-            # Fallback: divide translated text equally
-            avg_length = len(translated) // len(pages)
-            translated_pages = [translated[i:i+avg_length] for i in range(0, len(translated), avg_length)][:len(pages)]
+        # Process each page
+        for page_num in range(total_pages):
+            page = doc[page_num]
 
-        return translated_pages
+            # Extract text
+            text = self.extract_text_from_page(page)
 
-    def translate_pdf(self, pdf_path: str, output_path: Optional[str] = None, batch_size: Optional[int] = None) -> str:
+            if not text.strip():
+                print(f"   Page {page_num + 1}/{total_pages}: No text found, skipping")
+                continue
+
+            # Translate
+            print(f"🔄 Translating page {page_num + 1}/{total_pages}...")
+            translated_text = self.translate_text(text)
+
+            # Add translation to margin
+            self.add_margin_text(page, translated_text, margin_position)
+
+            # Progress update
+            elapsed = time.time() - start_time
+            pages_per_sec = (page_num + 1) / elapsed if elapsed > 0 else 0
+            eta = (total_pages - page_num - 1) / pages_per_sec if pages_per_sec > 0 else 0
+
+            print(f"   Progress: {page_num + 1}/{total_pages} ({(page_num + 1)/total_pages*100:.1f}%) - ETA: {eta/60:.1f} min")
+
+            # Small delay to avoid rate limits
+            if page_num < total_pages - 1:
+                time.sleep(0.3)
+
+        # Save the modified PDF
+        print(f"\n💾 Saving annotated PDF to: {output_path}")
+        doc.save(output_path)
+        doc.close()
+
+        elapsed_total = time.time() - start_time
+        print(f"\n✅ Translation complete!")
+        print(f"   Total time: {elapsed_total/60:.2f} minutes")
+        print(f"   Pages translated: {total_pages}")
+        print(f"   Output file: {output_path}")
+
+        return output_path
+
+    def translate_pdf_to_text(
+        self,
+        pdf_path: str,
+        output_path: Optional[str] = None,
+        batch_size: Optional[int] = None
+    ) -> str:
         """
-        Translate entire PDF from Spanish to English.
+        Translate PDF and save to text file.
 
         Args:
             pdf_path: Path to input PDF
             output_path: Path to output text file (optional)
-            batch_size: Override default batch size
+            batch_size: Pages per batch for translation
 
         Returns:
             Path to output file
         """
-        # Extract text from PDF
-        pages_text = self.extract_text_from_pdf(pdf_path)
+        print(f"📄 Opening PDF: {pdf_path}")
+        doc = fitz.open(pdf_path)
+        total_pages = len(doc)
+        print(f"📊 Total pages: {total_pages}")
 
-        if not pages_text:
-            raise ValueError("No text extracted from PDF")
+        # Extract all text
+        pages_text = []
+        for page_num in range(total_pages):
+            text = self.extract_text_from_page(doc[page_num])
+            pages_text.append(text)
+            if (page_num + 1) % 50 == 0:
+                print(f"   Extracted {page_num + 1}/{total_pages} pages...")
+
+        doc.close()
+        print(f"✅ Extraction complete: {total_pages} pages")
 
         # Determine output path
         if output_path is None:
@@ -156,30 +300,36 @@ class PDFTranslator:
 
         # Use custom batch size if provided
         batch_size = batch_size or self.batch_size
+        if batch_size < 1:
+            batch_size = 1
 
-        # Translate in batches
+        # Translate pages
         print(f"\n🌐 Starting translation (batch size: {batch_size})...")
         translated_pages = []
-        total_pages = len(pages_text)
-
         start_time = time.time()
 
         for i in range(0, total_pages, batch_size):
-            batch = pages_text[i:i + batch_size]
-            batch_translated = self.translate_batch(batch, i + 1)
-            translated_pages.extend(batch_translated)
+            batch_end = min(i + batch_size, total_pages)
 
-            # Progress update
-            progress = min(i + batch_size, total_pages)
-            elapsed = time.time() - start_time
-            pages_per_sec = progress / elapsed if elapsed > 0 else 0
-            eta = (total_pages - progress) / pages_per_sec if pages_per_sec > 0 else 0
+            # Translate each page in batch individually for better control
+            for page_idx in range(i, batch_end):
+                page_text = pages_text[page_idx]
+                print(f"🔄 Translating page {page_idx + 1}/{total_pages}...")
 
-            print(f"   Progress: {progress}/{total_pages} pages ({progress/total_pages*100:.1f}%) - ETA: {eta/60:.1f} min")
+                translated = self.translate_text(page_text)
+                translated_pages.append(translated)
 
-            # Small delay to avoid rate limits
-            if i + batch_size < total_pages:
-                time.sleep(0.5)
+                # Progress update
+                progress = page_idx + 1
+                elapsed = time.time() - start_time
+                pages_per_sec = progress / elapsed if elapsed > 0 else 0
+                eta = (total_pages - progress) / pages_per_sec if pages_per_sec > 0 else 0
+
+                print(f"   Progress: {progress}/{total_pages} pages ({progress/total_pages*100:.1f}%) - ETA: {eta/60:.1f} min")
+
+                # Small delay to avoid rate limits
+                if page_idx < total_pages - 1:
+                    time.sleep(0.3)
 
         # Save translated text
         print(f"\n💾 Saving translated text to: {output_path}")
@@ -207,10 +357,18 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
+  # Add translations to PDF margins (default: right margin)
   python translate_pdf.py document.pdf
-  python translate_pdf.py document.pdf -o output.txt
-  python translate_pdf.py document.pdf --batch-size 5
-  python translate_pdf.py document.pdf -o translated.txt --batch-size 20
+
+  # Specify left margin
+  python translate_pdf.py document.pdf --margin left
+
+  # Output to text file instead
+  python translate_pdf.py document.pdf --text-only
+
+  # Custom output path
+  python translate_pdf.py document.pdf -o translated.pdf
+  python translate_pdf.py document.pdf --text-only -o translated.txt
         """
     )
 
@@ -224,14 +382,28 @@ Examples:
         '-o', '--output',
         type=str,
         default=None,
-        help='Output file path (default: <input_name>_translated_english.txt)'
+        help='Output file path (default: auto-generated based on mode)'
+    )
+
+    parser.add_argument(
+        '--margin',
+        type=str,
+        choices=['left', 'right'],
+        default='right',
+        help='Margin position for translations (default: right)'
+    )
+
+    parser.add_argument(
+        '--text-only',
+        action='store_true',
+        help='Output to text file instead of adding to PDF margins'
     )
 
     parser.add_argument(
         '-b', '--batch-size',
         type=int,
-        default=10,
-        help='Number of pages to translate per API call (default: 10)'
+        default=1,
+        help='Number of pages to translate per batch (default: 1, only used with --text-only)'
     )
 
     parser.add_argument(
@@ -253,11 +425,26 @@ Examples:
         sys.exit(1)
 
     try:
-        # Create translator and process
+        # Create translator
         translator = PDFTranslator(api_key=args.api_key, batch_size=args.batch_size)
-        output_file = translator.translate_pdf(args.pdf_file, args.output, args.batch_size)
 
-        print(f"\n🎉 Success! Translated document saved to: {output_file}")
+        if args.text_only:
+            # Text-only mode
+            output_file = translator.translate_pdf_to_text(
+                args.pdf_file,
+                args.output,
+                args.batch_size
+            )
+            print(f"\n🎉 Success! Translated text saved to: {output_file}")
+        else:
+            # Margin annotation mode (default)
+            output_file = translator.translate_pdf_with_margins(
+                args.pdf_file,
+                args.output,
+                args.margin,
+                args.batch_size
+            )
+            print(f"\n🎉 Success! Annotated PDF saved to: {output_file}")
 
     except ValueError as e:
         print(f"❌ Error: {str(e)}")
